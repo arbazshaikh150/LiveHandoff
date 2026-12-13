@@ -1,7 +1,9 @@
-CREATE TABLE sessions (
+CREATE TABLE IF NOT EXISTS sessions (
     session_id BIGINT PRIMARY KEY,
 
+    -- For now i am making all the process to be of same RAM requirement ( 64MB = 64 * 1024 * 1024 )
     required_ram_bytes BIGINT NOT NULL
+        DEFAULT 67108864
         CHECK (required_ram_bytes > 0),
 
     device_metadata JSONB NOT NULL DEFAULT '{}',

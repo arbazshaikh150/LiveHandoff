@@ -9,7 +9,7 @@ server:
 database:
   host: "localhost"
   port: 5432
-  user: "arbaz"
+  user: "Arbaz"
   name: "livehandoff"
   ssl_mode: "disable"
   max_connections: 20

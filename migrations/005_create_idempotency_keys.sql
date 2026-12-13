@@ -1,4 +1,4 @@
-CREATE TABLE idempotency_keys (
+CREATE TABLE IF NOT EXISTS idempotency_keys (
     session_id BIGINT NOT NULL
         REFERENCES sessions(session_id),
 

@@ -1,4 +1,4 @@
-CREATE TABLE kafka_partitions (
+CREATE TABLE IF NOT EXISTS kafka_partitions (
     topic_name VARCHAR(255) NOT NULL,
 
     partition_id INTEGER NOT NULL

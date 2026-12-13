@@ -1,4 +1,4 @@
-CREATE TABLE assignments (
+CREATE TABLE IF NOT EXISTS assignments (
     session_id BIGINT PRIMARY KEY
         REFERENCES sessions(session_id),
 

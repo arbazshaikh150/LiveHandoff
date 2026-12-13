@@ -1,4 +1,4 @@
-CREATE TABLE workers (
+CREATE TABLE IF NOT EXISTS workers (
     worker_id VARCHAR(100) PRIMARY KEY,
 
     host VARCHAR(255) NOT NULL,
