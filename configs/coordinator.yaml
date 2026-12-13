@@ -1,0 +1,42 @@
+application:
+  name: livehandoff
+  environment: development
+
+server:
+  host: "0.0.0.0"
+  port: 8080
+
+database:
+  host: "localhost"
+  port: 5432
+  user: "Arbaz"
+  name: "livehandoff"
+  ssl_mode: "disable"
+  max_connections: 20
+  min_connections: 2
+  connection_timeout: "5s"
+
+kafka:
+  brokers:
+    - "localhost:9092"
+  topic: "sensor-events"
+  partitions: 10
+  replication_factor: 1
+
+workers:
+  - id: "worker-1"
+    host: "127.0.0.1"
+    port: 8081
+    memory_mb: 2048
+    enabled: true
+
+  - id: "worker-2"
+    host: "127.0.0.1"
+    port: 8082
+    memory_mb: 4096
+    enabled: true
+
+worker_management:
+  connection_timeout: "5s"
+  heartbeat_interval: "5s"
+  heartbeat_timeout: "15s"

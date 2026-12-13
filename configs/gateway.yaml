@@ -1,0 +1,24 @@
+application:
+  name: livehandoff-gateway
+  environment: development
+
+server:
+  host: "0.0.0.0"
+  port: 8083
+
+database:
+  host: "localhost"
+  port: 5432
+  user: "arbaz"
+  name: "livehandoff"
+  ssl_mode: "disable"
+  max_connections: 20
+  min_connections: 2
+  connection_timeout: "5s"
+
+kafka:
+  brokers:
+    - "localhost:9092"
+  topic: "sensor-events"
+  partitions: 10
+  replication_factor: 1
