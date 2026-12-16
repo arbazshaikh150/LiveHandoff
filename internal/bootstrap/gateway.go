@@ -17,6 +17,14 @@ import (
 	httptransport "livehandoff/internal/transport/httpTransport"
 )
 
+/* Create a dummy here */
+type processCreatorStub struct{}
+
+func (processCreatorStub) CreateProcess(ctx context.Context, sessionID string) (bool, error) {
+	// TODO: Request process creation from the worker server.
+	return false, nil
+}
+
 func RunGateway(ctx context.Context) error {
 
 	// 1. Load configuration
@@ -52,6 +60,7 @@ func RunGateway(ctx context.Context) error {
 	// 6. Initialize services
 	sessionService := metadata.NewSessionService(
 		sessionRepository,
+		processCreatorStub{},
 	)
 
 	// 7. Initialize handlers
