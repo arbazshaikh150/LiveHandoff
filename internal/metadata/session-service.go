@@ -3,36 +3,44 @@ package metadata
 import (
     "context"
     "errors"
-    "fmt"
+    "strconv"
     "strings"
 )
+var (
+    ErrInvalidSessionID =
+        errors.New("invalid session id")
 
-var ErrDuplicateSession = errors.New("duplicate session")
-var ErrInvalidSessionID = errors.New("invalid session id")
-var ErrProcessFailed = errors.New("failed to create process")
+    ErrDuplicateSession =
+        errors.New("duplicate session")
+
+    ErrNoCapacity =
+        errors.New("no eligible worker capacity")
+)
 
 type SessionRepository interface {
-    Create(ctx context.Context, sessionID string) (bool, error)
+    Register(
+        ctx context.Context,
+        sessionID int64,
+    ) error
 }
 
-// Responsible for communicating with the worker server.
-type ProcessCreator interface {
-    CreateProcess(ctx context.Context, sessionID string) (bool, error)
+type ProvisioningNotifier interface {
+    Wake()
 }
 
 type SessionService struct {
-    repository     SessionRepository
-    processCreator ProcessCreator
+    repository SessionRepository
+    notifier   ProvisioningNotifier
 }
 
 func NewSessionService(
     repository SessionRepository,
-    processCreator ProcessCreator,
+    notifier ProvisioningNotifier,
 ) *SessionService {
 
     return &SessionService{
-        repository:     repository,
-        processCreator: processCreator,
+        repository: repository,
+        notifier:   notifier,
     }
 }
 
@@ -41,38 +49,29 @@ func (s *SessionService) CreateSession(
     sessionID string,
 ) error {
 
-    // 1. Validate session ID
-    if strings.TrimSpace(sessionID) == "" {
+    // 1. Validate the session ID.
+    id, err := strconv.ParseInt(
+        strings.TrimSpace(sessionID),
+        10,
+        64,
+    )
+
+    if err != nil || id <= 0 {
         return ErrInvalidSessionID
     }
 
-    // 2. Create session in PostgreSQL
-    created, err := s.repository.Create(ctx, sessionID)
-
-    if err != nil {
-        return fmt.Errorf("create session: %w", err)
-    }
-
-    if !created {
-        return ErrDuplicateSession
-    }
-
-    // 3. Request worker to create a process
-    processCreated, err := s.processCreator.CreateProcess(
+    // 2. Atomically register session and reserve RAM.
+    if err := s.repository.Register(
         ctx,
-        sessionID,
-    )
-
-    // 4. Check communication or execution error
-    if err != nil {
-        return fmt.Errorf("create worker process: %w", err)
+        id,
+    ); err != nil {
+        return err
     }
 
-    // 5. Check whether worker rejected process creation
-    if !processCreated {
-        return ErrProcessFailed
-    }
+    // 3. Notify the Provisioning Manager.
+    s.notifier.Wake()
 
-    // 6. Successfully completed
+    // 4. The request has been durably accepted.
+
     return nil
 }

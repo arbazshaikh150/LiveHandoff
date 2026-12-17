@@ -6,23 +6,6 @@ import (
 	"time"
 )
 
-// For creating and managing kafka -> its implementation will be in the kafka folder only
-type KafkaManager interface {
-	EnsureTopic(
-		ctx context.Context,
-		topic string,
-	) error
-}
-
-// For creating and assigning the kafka topic
-type WorkerClient interface {
-	EnsureReady(
-		ctx context.Context,
-		session Session,
-	) error
-}
-
-// The manager
 type Provisioner struct {
 	repo   Repository
 	kafka  KafkaManager
@@ -42,103 +25,111 @@ func NewProvisioner(
 	}
 }
 
-
-// Here Advance is doing 2 calls for making sure that things goes fine for the kafka and the worker
-// appropriately
 func (p *Provisioner) Advance(
 	ctx context.Context,
-	sessionID int64,
+	id int64,
 ) error {
 
 	// 1. Fetch the latest session state.
-	readCtx, cancelRead := context.WithTimeout(
-		ctx, 3*time.Second,
+	readCtx, cancel := context.WithTimeout(
+		ctx,
+		3*time.Second,
 	)
 
-	session, found, err := p.repo.GetDueSession(
-		readCtx, sessionID,
-	)
+	session, found, err :=
+		p.repo.GetDueSession(readCtx, id)
 
-	cancelRead()
+	cancel()
 
-	if err != nil {
+	if err != nil || !found {
 		return err
 	}
 
-	if !found {
-		return nil
-	}
-
+	// 2. Confirm that a reservation is held.
 	if !session.ReservationHeld {
 		return fmt.Errorf(
-			"session %d has no reservation",
-			sessionID,
+			"session %d: missing RAM reservation",
+			id,
 		)
 	}
 
-	// 2. Give the remote operation a deadline.
+	// 3. Create a bounded context for remote calls.
 	opCtx, cancelOp := context.WithTimeout(
-		ctx, 10*time.Second,
+		ctx,
+		10*time.Second,
 	)
-	defer cancelOp()
+	kafkaPending := session.KafkaStatus == Pending
 
-	// 3. Perform only the unfinished step.
-	kafkaPending := session.KafkaStatus != "READY"
-	retryTimes := session.RetryCount
-
-	if kafkaPending {
-
-		topic := fmt.Sprintf(
-			"livehandoff-%d",
-			session.ID,
-		)
-
+	// 4. Execute the required provisioning stage.
+	switch {
+	case kafkaPending:
 		err = p.kafka.EnsureTopic(
 			opCtx,
-			topic,
+			session.Topic(),
 		)
 
-	} else {
+	case session.KafkaStatus == Ready &&
+		session.WorkerStatus == Pending:
 
-		err = p.worker.EnsureReady(
+		// Reverify Kafka readiness.
+		// First Kafka topic is being created then only i have to assign the worker to do the task!!
+		err = p.kafka.EnsureTopic(
 			opCtx,
-			session,
+			session.Topic(),
+		)
+
+		if err == nil {
+			err = p.worker.EnsureReady(
+				opCtx,
+				session,
+			)
+		}
+
+	default:
+
+		err = fmt.Errorf(
+			"unexpected state: kafka=%s worker=%s",
+			session.KafkaStatus,
+			session.WorkerStatus,
 		)
 	}
 
-	// 4. Use a fresh context for recording progress.
+	cancelOp()
+
+	// 5. Stop if the application is shutting down.
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+
+	// 6. Use a separate context for database writes.
 	writeCtx, cancelWrite := context.WithTimeout(
-		ctx, 3*time.Second,
+		ctx,
+		3*time.Second,
 	)
+
 	defer cancelWrite()
 
-	// 5. Schedule retry if the operation failed.
+	// 7. Record failure and schedule retry.
 	if err != nil {
-
-		if retryTimes > 5{
-			return err
-		}
-
-		// Here i am trying to make sure that the retry is being done properly
-		// also in schedule retry i have to make sure
 		return p.repo.ScheduleRetry(
 			writeCtx,
 			session,
 			err.Error(),
-			5*time.Second,
+			RetryDelay(session.RetryCount),
 		)
 	}
 
-	// 6. Persist confirmed success.
+	// 8. Record confirmed Kafka readiness.
 	if kafkaPending {
 		return p.repo.MarkKafkaReady(
 			writeCtx,
-			session.ID,
+			id,
 		)
 	}
 
+	// 9. Record worker readiness and activate session.
 	return p.repo.MarkActive(
 		writeCtx,
-		session.ID,
+		id,
 	)
 }

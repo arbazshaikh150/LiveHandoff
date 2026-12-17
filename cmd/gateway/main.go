@@ -1,17 +1,26 @@
 package main
 
 import (
-    "context"
-    "log"
+	"context"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
 
-    "livehandoff/internal/bootstrap"
+	"livehandoff/internal/bootstrap"
 )
 
 func main() {
 
-    ctx := context.Background()
+	ctx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+	)
+	defer stop()
 
-    if err := bootstrap.RunGateway(ctx); err != nil {
-        log.Fatal(err)
-    }
+	if err := bootstrap.RunGateway(ctx); err != nil {
+		log.Printf("Gateway failed: %v", err)
+		os.Exit(1)
+	}
 }

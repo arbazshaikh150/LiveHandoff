@@ -12,77 +12,80 @@ import (
 
 	"livehandoff/internal/config"
 	"livehandoff/internal/infrastructure/postgres"
-	"livehandoff/internal/metadata"
 
 	httptransport "livehandoff/internal/transport/httpTransport"
 )
 
-/* Create a dummy here */
-type processCreatorStub struct{}
-
-func (processCreatorStub) CreateProcess(ctx context.Context, sessionID string) (bool, error) {
-	// TODO: Request process creation from the worker server.
-	return false, nil
-}
-
 func RunGateway(ctx context.Context) error {
 
-	// 1. Load configuration
+	// 1. Load configuration.
 	cfg, err := config.Load("configs/gateway.yaml")
+
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
 
-	// 2. Initialize database
-	db, err := postgres.NewConnection(ctx, cfg.Database)
-	if err != nil {
-		return err
-	}
-
-	// 3. Close pool when application exits
-	defer db.Close()
-
-	log.Println("Database connected successfully")
-
-	// 4. Test database query
-	var version string
-
-	err = db.QueryRow(ctx, "SELECT version()").Scan(&version)
-	if err != nil {
-		return err
-	}
-
-	log.Println(version)
-
-	// 5. Initialize repositories
-	sessionRepository := postgres.NewSessionRepository(db)
-
-	// 6. Initialize services
-	sessionService := metadata.NewSessionService(
-		sessionRepository,
-		processCreatorStub{},
+	// 2. Initialize database.
+	db, err := postgres.NewConnection(
+		ctx,
+		cfg.Database,
 	)
 
-	// 7. Initialize handlers
+	if err != nil {
+		return err
+	}
+
+	// 3. Close pool when application exits.
+	defer db.Close()
+	log.Println("Database connected successfully")
+
+	// 4. Test database connection.
+	var version string
+	err = db.QueryRow(
+		ctx,
+		"SELECT version()",
+	).Scan(&version)
+
+	if err != nil {
+		return err
+	}
+	log.Println(version)
+
+	// 5. Initialize SessionService and
+	//    start Provisioning Manager.
+	sessionService, stopProvisioning :=
+		StartProvisioning(
+			ctx,
+			db,
+			[]string{"localhost:9092"},
+			1,
+			96*1024*1024,
+		)
+
+	defer stopProvisioning()
+
+	log.Println("Provisioning Manager started")
+	// 6. Initialize HTTP handlers.
 	sessionHandler := httptransport.NewSessionHandler(
 		sessionService,
 	)
 
-	// TODO: Initialize Kafka
-
-	// 8. Construct server address
+	// 7. Construct server address.
 	addr := net.JoinHostPort(
 		cfg.Server.Host,
 		strconv.Itoa(cfg.Server.Port),
 	)
 
-	// 9. Initialize router
+	// 8. Initialize router.
 	mux := http.NewServeMux()
 
-	// 10. Register routes
-	httptransport.RegisterRoutes(mux, sessionHandler)
+	// 9. Register routes.
+	httptransport.RegisterRoutes(
+		mux,
+		sessionHandler,
+	)
 
-	// 11. Initialize HTTP server
+	// 10. Initialize HTTP server.
 	server := &http.Server{
 		Addr:              addr,
 		Handler:           mux,
@@ -92,14 +95,41 @@ func RunGateway(ctx context.Context) error {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	// 12. Start HTTP server
-	log.Printf("Starting HTTP server on %s", addr)
+	// 11. Start HTTP server.
+	log.Printf(
+		"Starting HTTP server on %s",
+		addr,
+	)
 
-	if err := server.ListenAndServe(); err != nil &&
-		!errors.Is(err, http.ErrServerClosed) {
+	return runHTTPServer(ctx, server)
+}
 
-		return fmt.Errorf("start HTTP server: %w", err)
+func runHTTPServer(ctx context.Context, server *http.Server) error {
+	serverErr := make(chan error, 1)
+	go func() {
+		serverErr <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serverErr:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return fmt.Errorf("serve HTTP: %w", err)
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			// Close remaining connections if graceful shutdown times out.
+			_ = server.Close()
+			<-serverErr
+			return fmt.Errorf("shutdown HTTP server: %w", err)
+		}
+
+		if err := <-serverErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("serve HTTP: %w", err)
+		}
+		return nil
 	}
-
-	return nil
 }
