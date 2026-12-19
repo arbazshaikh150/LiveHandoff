@@ -31,21 +31,21 @@ func (c *Client) EnsureReady(
 
 	// 1. Construct the worker request.
 	payload := struct {
-		SessionID int64 `json:"session_id"`
-		OperationID string `json:"operation_id"`
-		WorkerID string `json:"worker_id"`
-		RequiredRAMBytes int64 `json:"required_ram_bytes"`
-		ReservedRAMBytes int64 `json:"reserved_ram_bytes"`
-		Topic string `json:"kafka_topic"`
-		Partition int `json:"kafka_partition"`
+		SessionID        int64  `json:"session_id"`
+		OperationID      string `json:"operation_id"`
+		WorkerID         string `json:"worker_id"`
+		RequiredRAMBytes int64  `json:"required_ram_bytes"`
+		ReservedRAMBytes int64  `json:"reserved_ram_bytes"`
+		Topic            string `json:"kafka_topic"`
+		Partition        int    `json:"kafka_partition"`
 	}{
-		SessionID: session.ID,
-		OperationID: session.OperationID(),
-		WorkerID: session.WorkerID,
+		SessionID:        session.ID,
+		OperationID:      session.OperationID(),
+		WorkerID:         session.WorkerID,
 		RequiredRAMBytes: session.RequiredRAMBytes,
 		ReservedRAMBytes: session.ReservedRAMBytes,
-		Topic: session.Topic(),
-		Partition: 0, // this is not the count , this is the 0th partition of the kafka topic
+		Topic:            session.Topic(),
+		Partition:        0, // this is not the count , this is the 0th partition of the kafka topic
 	}
 
 	// 2. Convert the request to JSON.
@@ -95,11 +95,11 @@ func (c *Client) EnsureReady(
 
 	// 7. Decode the worker response.
 	var result struct {
-		SessionID int64 `json:"session_id"`
-		OperationID string `json:"operation_id"`
-		WorkerID string `json:"worker_id"`
-		Status string `json:"status"`
-		ConsumerReady bool `json:"consumer_ready"`
+		SessionID    int64  `json:"session_id"`
+		OperationID  string `json:"operation_id"`
+		WorkerID     string `json:"worker_id"`
+		Status       string `json:"status"`
+		ProcessReady bool   `json:"process_ready"`
 	}
 
 	decoder := json.NewDecoder(
@@ -118,10 +118,10 @@ func (c *Client) EnsureReady(
 		result.OperationID != session.OperationID() ||
 		result.WorkerID != session.WorkerID ||
 		result.Status != "RUNNING" ||
-		!result.ConsumerReady {
+		!result.ProcessReady {
 
 		return fmt.Errorf(
-			"worker has not confirmed expected session and consumer readiness",
+			"worker has not confirmed expected session and process readiness",
 		)
 	}
 	return nil

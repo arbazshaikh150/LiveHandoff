@@ -28,5 +28,5 @@ CREATE TABLE IF NOT EXISTS assignments (
     UNIQUE (topic_name, partition_id)
 );
 
-CREATE INDEX idx_assignments_worker
+CREATE INDEX IF NOT EXISTS idx_assignments_worker
 ON assignments(worker_id);

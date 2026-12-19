@@ -25,6 +25,6 @@ CREATE TABLE IF NOT EXISTS outbox (
         )
 );
 
-CREATE INDEX idx_outbox_pending
+CREATE INDEX IF NOT EXISTS idx_outbox_pending
 ON outbox(outbox_id)
 WHERE published_at IS NULL;
